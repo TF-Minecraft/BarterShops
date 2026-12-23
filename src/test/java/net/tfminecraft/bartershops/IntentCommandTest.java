@@ -303,7 +303,7 @@ class IntentCommandTest {
     }
 
     private List<String> messages() {
-        return sent.all().stream().map(one -> one.message().plain()).toList();
+        return sent.all().stream().filter(one -> one.to() == staff).map(one -> one.message().plain()).toList();
     }
 
     private void run(String... args) {
