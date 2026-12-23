@@ -14,6 +14,7 @@ public class ShopMain extends JavaPlugin {
     @Override
     public void onEnable() {
         plugin = this;
+        Texts.load(this);
         events.db = new Database(new File(getDataFolder(), "Data"));
         events.db.logger = getLogger();
         events.trades = new ShopTrades(getDataFolder().toPath().resolve("trades"), getLogger());

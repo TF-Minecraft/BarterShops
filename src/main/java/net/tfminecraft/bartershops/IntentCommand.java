@@ -15,6 +15,8 @@ import org.bukkit.command.TabCompleter;
 
 import net.tfminecraft.denareconomy.api.Denars;
 import net.tfminecraft.denareconomy.api.Result;
+import net.tfminecraft.tlibs.character.CharacterRef;
+import net.tfminecraft.tlibs.feedback.Arg;
 
 /**
  * {@code /bartershops intent <shopId> [clear [--confirm]]}: staff inspect and clear the unfinished
@@ -23,7 +25,6 @@ import net.tfminecraft.denareconomy.api.Result;
  * hand first. Nothing clears while the ledger is not ready.
  */
 final class IntentCommand implements CommandExecutor, TabCompleter {
-    static final String USAGE = "§eUsage: /bartershops intent <shopId> [clear [--confirm]]";
     private static final String UNREADABLE = "unreadable";
 
     enum Clear { YES, CONFIRM, LEDGER }
@@ -48,34 +49,34 @@ final class IntentCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!sender.hasPermission(ShopEvents.ADMIN_PERMISSION)) {
-            sender.sendMessage("§cYou do not have permission to use this command.");
+            Texts.noPermission(sender);
             return true;
         }
         boolean clear = args.length >= 3 && args[2].equalsIgnoreCase("clear");
         boolean confirm = clear && args.length == 4 && args[3].equalsIgnoreCase("--confirm");
         if (args.length < 2 || !args[0].equalsIgnoreCase("intent") || (args.length >= 3 && !clear)
                 || (args.length == 4 && !confirm) || args.length > 4) {
-            sender.sendMessage(USAGE);
+            Texts.send(sender, "command.usage");
             return true;
         }
         String shopId;
         try {
             shopId = UUID.fromString(args[1]).toString();
         } catch (IllegalArgumentException ex) {
-            sender.sendMessage("§cA shop ID is a UUID, the name of its file in Data/.");
+            Texts.send(sender, "command.shop-id-invalid");
             return true;
         }
         ShopTrades.Intent intent;
         try {
             Optional<ShopTrades.Intent> found = trades.inspect(shopId);
             if (found.isEmpty()) {
-                sender.sendMessage("§aShop " + shopId + " has no unfinished trade.");
+                Texts.send(sender, "command.nothing-unfinished", Arg.text("shop", shopId));
                 return true;
             }
             intent = found.get();
         } catch (IOException ex) {
             intent = new ShopTrades.Intent(null, null, UNREADABLE);
-            sender.sendMessage("§cThe trade record of shop " + shopId + " cannot be read: " + ex.getMessage());
+            Texts.send(sender, "command.unreadable", Arg.text("shop", shopId), Arg.text("reason", ex.getMessage()));
         }
         boolean ledgerReady = Denars.ready();
         Optional<Result> posting = ledgerReady && intent.operationId() != null
@@ -92,7 +93,7 @@ final class IntentCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (verdict == Clear.LEDGER) {
-            sender.sendMessage("§cThe ledger is not ready, so nothing was cleared. Try again once DenarEconomy is up.");
+            Texts.send(sender, "command.not-cleared");
             return true;
         }
         if (verdict == Clear.CONFIRM && !confirm) {
@@ -102,35 +103,42 @@ final class IntentCommand implements CommandExecutor, TabCompleter {
         try {
             trades.clear(shopId);
         } catch (IOException ex) {
-            sender.sendMessage("§cCould not remove the trade record: " + ex.getMessage());
+            Texts.send(sender, "command.clear-failed", Arg.text("reason", ex.getMessage()));
             return true;
         }
         ShopAudit.record(auditFile, logger, sender.getName(),
                 "cleared the trade at " + summary + (confirm ? " (confirmed)" : ""));
-        sender.sendMessage("§aCleared the trade at shop " + shopId + "; it trades again.");
-        sender.sendMessage("§7If its owner is dead, run /estate retry <deathId> bartershops.");
+        Texts.send(sender, "command.cleared", Arg.text("shop", shopId));
+        Texts.send(sender, "command.estate-hint");
         return true;
     }
 
     private static void show(CommandSender sender, String shopId, ShopTrades.Intent intent, String posting, Clear verdict) {
-        sender.sendMessage("§eShop " + shopId + ": unfinished trade, state " + intent.state() + ", posting " + posting);
-        if (intent.operationId() != null) sender.sendMessage("§7Operation " + intent.operationId());
-        if (intent.request() != null) sender.sendMessage("§7" + describe(intent.request()));
-        String command = "/bartershops intent " + shopId + " clear";
-        sender.sendMessage(switch (verdict) {
-            case YES -> "§aNo money moved. " + command + " removes it.";
-            case LEDGER -> "§cThe ledger is not ready; nothing can be cleared yet.";
-            case CONFIRM -> "prepared".equals(intent.state())
-                    ? "§cThe payment applied but the items did not move. Hand over the items, then " + command + " --confirm."
-                    : "§cThe items may already have moved. Check the chest and the customer, put things right, then "
-                            + command + " --confirm.";
-        });
+        Texts.send(sender, "command.unfinished", Arg.text("shop", shopId), Arg.text("state", intent.state()),
+                Arg.text("posting", posting));
+        if (intent.operationId() != null)
+            Texts.send(sender, "command.operation", Arg.text("operation", intent.operationId()));
+        if (intent.request() != null) {
+            ShopTrades.Request request = intent.request();
+            Texts.send(sender, "command.trade", Arg.text("direction", request.direction()),
+                    Arg.text("quantity", request.quantity()), Arg.text("cents", request.cents()),
+                    Arg.text("customer", character(request.customer())), Arg.text("owner", character(request.owner())));
+        }
+        Texts.send(sender, switch (verdict) {
+            case YES -> "command.can-clear";
+            case LEDGER -> "command.ledger-closed";
+            case CONFIRM -> "prepared".equals(intent.state()) ? "command.items-not-moved" : "command.items-uncertain";
+        }, Arg.text("shop", shopId));
     }
 
+    // For the audit log. Staff see the same trade through "command.trade".
     private static String describe(ShopTrades.Request request) {
         return request.direction() + " of " + request.quantity() + " for " + request.cents() + " cents, customer "
-                + (request.customer() == null ? "?" : request.customer().characterId()) + ", owner "
-                + (request.owner() == null ? "?" : request.owner().characterId());
+                + character(request.customer()) + ", owner " + character(request.owner());
+    }
+
+    private static String character(CharacterRef character) {
+        return character == null ? "?" : character.characterId().toString();
     }
 
     @Override
