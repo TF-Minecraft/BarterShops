@@ -1,0 +1,169 @@
+# Every text BarterShops shows to players and staff. Keys and placeholders in {braces} must stay.
+# A text set to "" is not shown, except the ones marked "always shown", which fall back to this file.
+# The text on shop signs is not here: the plugin reads it back to run the shops.
+
+# Creating a shop: right-click a sign with redstone, then the storage chest, then type two numbers in chat.
+# The steps stay in chat, where the numbers are typed. There is no word to cancel with.
+create:
+  step-chest:
+    type: prompt
+    text: "Shop creation <val>1/4</val><bar>Right-click the storage chest with the redstone"
+  step-amount:
+    type: prompt
+    text: "Shop creation <val>2/4</val><bar>Type the buy/sell amount in chat"
+  step-price:
+    type: prompt
+    text: "Shop creation <val>3/4</val><bar>Type the price in chat"
+  done:
+    type: success
+    text: "Shop creation <val>4/4</val><bar>Shop created!"
+  cancelled:
+    type: error
+    sound: none
+    text: "Shop creation cancelled: your active character changed or is unavailable."
+  character-needed:
+    type: error
+    sound: none
+    text: "Select a character before creating a shop. Character shops must be ready."
+  sign-type:
+    type: error
+    sound: none
+    text: "This shop sign has an invalid type. Its first line must be <val>[BUY]</val> or <val>[SELL]</val>."
+  chest-refused:
+    type: error
+    sound: none
+    text: "You can only use a chest you are allowed to open."
+  # Shown above the hotbar.
+  chest-too-far:
+    type: denied
+    text: "<text>That chest is <denied>too far away</denied>"
+  number-needed:
+    type: error
+    sound: none
+    text: "Invalid format, use whole numbers only."
+  amount-too-low:
+    type: error
+    sound: none
+    text: "The item amount must be greater than <val>0</val>."
+  price-too-low:
+    type: error
+    sound: none
+    text: "The price must be <val>0</val> or greater."
+
+# Using or breaking a shop. The plugin plays its own sound with most of these.
+shop:
+  bad-terms:
+    type: error
+    sound: none
+    text: "The terms on this shop sign make no sense. Speak to the shop owner."
+  closed:
+    type: error
+    sound: none
+    text: "This shop is closed until its owner and your active character are available."
+  owner-died:
+    type: error
+    sound: none
+    text: "This shop's owner has died."
+  not-ready:
+    type: error
+    sound: none
+    text: "Shops are waiting for faction and tax data. Try again shortly."
+  embargo:
+    type: error
+    sound: none
+    text: "You cannot use this shop: your nation is under embargo."
+  chest-missing:
+    type: error
+    sound: none
+    text: "This shop is missing its storage chest."
+  # Shown above the hotbar.
+  inventory-full:
+    type: denied
+    text: "<text>Your inventory is <denied>full</denied>"
+  out-of-stock:
+    type: error
+    sound: none
+    text: "This shop is out of stock."
+  no-item-set:
+    type: error
+    sound: none
+    text: "This shop has no item set for selling."
+  not-enough-items:
+    type: error
+    sound: none
+    text: "You don't have enough to sell."
+  storage-full:
+    type: error
+    sound: none
+    text: "The shop's storage is full!"
+  cannot-afford:
+    type: error
+    sound: none
+    text: "You cannot afford this!"
+  owner-cannot-afford:
+    type: error
+    sound: none
+    text: "The shop owner lacks money!"
+  # Always shown.
+  economy-unavailable:
+    type: error
+    sound: none
+    text: "The economy is unavailable. Retry this trade when it returns."
+  # Always shown: money may have moved without the items.
+  interrupted:
+    type: error
+    sound: none
+    text: "This shop has an interrupted trade. Ask staff to review it before trading again."
+  owner-only:
+    type: error
+    sound: none
+    text: "Only the shop owner can break this shop."
+
+# Staff: /bartershops intent. All always shown, because staff settle money and items by hand from them.
+command:
+  usage:
+    type: usage
+    text: "Usage: <accent>/bartershops intent <shopId> [clear [--confirm]]"
+  shop-id-invalid:
+    type: staff
+    text: "<error>A shop ID is a UUID, the name of its file in Data/."
+  nothing-unfinished:
+    type: staff
+    text: "<success>Shop <val>{shop}</val> has no unfinished trade."
+  unreadable:
+    type: staff
+    text: "<error>The trade record of shop <val>{shop}</val> cannot be read: {reason}"
+  unfinished:
+    type: staff
+    text: "<text>Shop <val>{shop}</val>: unfinished trade, state <val>{state}</val>, posting <val>{posting}"
+  operation:
+    type: list
+    text: "<bullet>Operation <val>{operation}"
+  trade:
+    type: list
+    text: "<bullet><val>{direction}</val> of <val>{quantity}</val> for <val>{cents}</val> cents, customer <val>{customer}</val>, owner <val>{owner}"
+  # The next four end the list above with what staff can do.
+  can-clear:
+    type: staff
+    text: "<success>No money moved. <accent>/bartershops intent {shop} clear</accent> removes it."
+  ledger-closed:
+    type: staff
+    text: "<error>The ledger is not ready; nothing can be cleared yet."
+  items-not-moved:
+    type: staff
+    text: "<error>The payment applied but the items did not move. Hand over the items, then <accent>/bartershops intent {shop} clear --confirm</accent>."
+  items-uncertain:
+    type: staff
+    text: "<error>The items may already have moved. Check the chest and the customer, put things right, then <accent>/bartershops intent {shop} clear --confirm</accent>."
+  not-cleared:
+    type: staff
+    text: "<error>The ledger is not ready, so nothing was cleared. Try again once DenarEconomy is up."
+  clear-failed:
+    type: staff
+    text: "<error>Could not remove the trade record: {reason}"
+  cleared:
+    type: staff
+    text: "<success>Cleared the trade at shop <val>{shop}</val>; it trades again."
+  estate-hint:
+    type: staff
+    text: "<text>If its owner is dead, run <accent>/estate retry <deathId> bartershops</accent>."

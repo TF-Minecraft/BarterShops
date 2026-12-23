@@ -15,7 +15,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-import org.bukkit.ChatColor;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Material;
 import org.bukkit.Location;
@@ -74,6 +73,8 @@ import net.tfminecraft.tlibs.character.CharacterRef;
 import net.tfminecraft.tlibs.character.CharacterSession;
 import net.tfminecraft.tlibs.character.CharacterStatus;
 import net.tfminecraft.tlibs.character.Characters;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.Optional;
@@ -117,10 +118,12 @@ class ShopEventsTest {
             events.chatEvent(new AsyncPlayerChatEvent(true, player, String.valueOf(quantity), Set.of()));
             assertEquals(1, tasks.size());
             tasks.get(0).run();
+            assertSentOnce(player, MessageType.PROMPT, "Shop creation 3/4 | Type the price in chat");
             assertEquals(4, events.shopCreating.get(player));
             events.chatEvent(new AsyncPlayerChatEvent(true, player, String.valueOf(price), Set.of()));
             assertEquals(2, tasks.size());
             tasks.get(1).run();
+            assertSentOnce(player, MessageType.SUCCESS, "Shop creation 4/4 | Shop created!");
             assertEquals(quantity, shop.getBarterAmount());
             assertEquals(price, shop.getPrice());
             verify(events.db).saveShop(shop);
@@ -133,14 +136,14 @@ class ShopEventsTest {
 
     static Stream<Arguments> invalidCreationInputs() {
         return Stream.of(
-            Arguments.of(3, "ten", "§cInvalid Format, use numbers only"),
-            Arguments.of(3, "0", "§cItem quantity must be greater than 0."),
-            Arguments.of(3, "-1", "§cItem quantity must be greater than 0."),
-            Arguments.of(3, "-2147483648", "§cItem quantity must be greater than 0."),
-            Arguments.of(4, "1.5", "§cInvalid Format, use numbers only"),
-            Arguments.of(4, "-1", "§cPrice must be 0 or greater."),
-            Arguments.of(4, "-2147483647", "§cPrice must be 0 or greater."),
-            Arguments.of(4, "-2147483648", "§cPrice must be 0 or greater.")
+            Arguments.of(3, "ten", "Invalid format, use whole numbers only."),
+            Arguments.of(3, "0", "The item amount must be greater than 0."),
+            Arguments.of(3, "-1", "The item amount must be greater than 0."),
+            Arguments.of(3, "-2147483648", "The item amount must be greater than 0."),
+            Arguments.of(4, "1.5", "Invalid format, use whole numbers only."),
+            Arguments.of(4, "-1", "The price must be 0 or greater."),
+            Arguments.of(4, "-2147483647", "The price must be 0 or greater."),
+            Arguments.of(4, "-2147483648", "The price must be 0 or greater.")
         );
     }
 
@@ -162,7 +165,7 @@ class ShopEventsTest {
         assertEquals(stage, events.shopCreating.get(player));
         assertNull(shop.getPrice());
         assertNull(shop.getBarterAmount());
-        verify(player).sendMessage(error);
+        assertSentOnce(player, MessageType.ERROR, error);
         verifyNoInteractions(events.db);
     }
 
@@ -215,7 +218,7 @@ class ShopEventsTest {
         assertDoesNotThrow(() -> events.useShop(event));
 
         verify(event).setCancelled(true);
-        verify(player).sendMessage("§cThe terms on this shop sign make no sense. Speak to the shop owner.");
+        assertSentOnce(player, MessageType.ERROR, "The terms on this shop sign make no sense. Speak to the shop owner.");
         verify(inventory).getItemInMainHand();
         verifyNoMoreInteractions(inventory);
     }
@@ -236,6 +239,7 @@ class ShopEventsTest {
     private MockedStatic<ShopEmbargo> embargo;
     private MockedStatic<Denars> denar;
     private MockedStatic<Characters> characters;
+    private SentMessages sent;
     @TempDir Path tradeDirectory;
     private static final UUID OWNER_CHARACTER = UUID.fromString("00000000-0000-0000-0000-000000000101");
     private static final UUID CUSTOMER_CHARACTER = UUID.fromString("00000000-0000-0000-0000-000000000102");
@@ -297,6 +301,7 @@ class ShopEventsTest {
 
     @BeforeEach
     void setUpListener() {
+        sent = SentMessages.record();
         events = new ShopEvents();
         events.db = mock(Database.class);
         world = mock(World.class);
@@ -335,6 +340,7 @@ class ShopEventsTest {
 
     @AfterEach
     void closeStatics() {
+        sent.close();
         characters.close();
         denar.close();
         embargo.close();
@@ -365,7 +371,7 @@ class ShopEventsTest {
         assertEquals(type, shop.getType());
         assertEquals(CUSTOMER.toString(), shop.getOwnerAccount());
         assertEquals(signLocation, shop.getSignLoc());
-        verify(player).sendTitle("Shop Creation §e1/4", "§aRight Click on the storage chest with the redstone", 5, 80, 6);
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 1/4 | Right-click the storage chest with the redstone");
     }
 
     @ParameterizedTest
@@ -378,7 +384,7 @@ class ShopEventsTest {
 
         events.createShopEvent(event);
 
-        verify(player).sendMessage("§cShop Sign has invalid type");
+        assertSentOnce(player, MessageType.ERROR, "This shop sign has an invalid type. Its first line must be [BUY] or [SELL].");
         assertCreationUnchanged(stage, event);
     }
 
@@ -448,7 +454,7 @@ class ShopEventsTest {
         assertEquals(3, events.shopCreating.get(player));
         assertSame(shop, events.currentShop.get(player));
         assertEquals(new Location(world, offset, 64, 0), shop.getStorageLoc());
-        verify(player).sendTitle("Shop Creation §e2/4", "§aType the buy/sell amount in chat", 5, 80, 6);
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 2/4 | Type the buy/sell amount in chat");
     }
 
     @Test
@@ -459,7 +465,7 @@ class ShopEventsTest {
         events.createShopEvent(event);
 
         verify(event).setCancelled(true);
-        verify(player).sendMessage("§cChest is too far away");
+        assertSentOnce(player, MessageType.DENIED, "That chest is too far away");
         assertEquals(1, events.shopCreating.get(player));
         assertNull(shop.getStorageLoc());
     }
@@ -474,7 +480,7 @@ class ShopEventsTest {
         events.createShopEvent(event);
 
         verify(event, never()).setCancelled(anyBoolean());
-        verify(player).sendMessage("§cYou can only use a chest you are allowed to open");
+        assertSentOnce(player, MessageType.ERROR, "You can only use a chest you are allowed to open.");
         assertEquals(1, events.shopCreating.get(player));
         assertNull(shop.getStorageLoc());
     }
@@ -542,7 +548,7 @@ class ShopEventsTest {
 
         assertFalse(event.isCancelled());
         assertEquals(stage, events.shopCreating.get(player));
-        verify(player, never()).sendMessage(anyString());
+        sent.assertNothingSent();
     }
 
     // --- Using shops: guards ---
@@ -600,7 +606,7 @@ class ShopEventsTest {
         events.useShop(event);
 
         verify(event).setCancelled(true);
-        assertRefused("§cYou cannot use this shop: your nation is under embargo.");
+        assertRefused("You cannot use this shop: your nation is under embargo.");
         verify(shop.getStorageLoc(), never()).getBlock();
     }
 
@@ -611,7 +617,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cShop missing a storage chest");
+        assertRefused("This shop is missing its storage chest.");
     }
 
     @Test
@@ -622,7 +628,7 @@ class ShopEventsTest {
         events.useShop(event);
 
         verify(event).setCancelled(true);
-        verify(player, never()).sendMessage(anyString());
+        sent.assertNothingSent();
         denar.verifyNoInteractions();
     }
 
@@ -640,7 +646,7 @@ class ShopEventsTest {
         assertEquals(new Stack(Material.DIRT, 3), stock[2]);
         assertEquals(List.of(new Stack(Material.DIRT, 5)), bought);
         verify(player).playSound(playerLocation, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);
-        verify(player, never()).sendMessage(anyString());
+        sent.assertNothingSent();
     }
 
     @Test
@@ -677,7 +683,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cShop out of stock");
+        assertRefused("This shop is out of stock.");
     }
 
     @Test
@@ -688,7 +694,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cShop out of stock");
+        assertRefused("This shop is out of stock.");
         assertTrue(bought.isEmpty());
     }
 
@@ -698,7 +704,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cShop out of stock");
+        assertRefused("This shop is out of stock.");
     }
 
     @Test
@@ -709,7 +715,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused(ChatColor.RED + "Your inventory is full!");
+        assertRefused(MessageType.DENIED, "Your inventory is full");
     }
 
     @Test
@@ -731,7 +737,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cCannot afford this!");
+        assertRefused("You cannot afford this!");
     }
 
     // --- Using shops: selling ---
@@ -753,7 +759,7 @@ class ShopEventsTest {
         assertEquals(new Stack(Material.DIRT, 2), held[4]);
         assertEquals(List.of(new Stack(Material.DIRT, 3), new Stack(Material.DIRT, 2)), stored);
         verify(player).playSound(playerLocation, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);
-        verify(player, never()).sendMessage(anyString());
+        sent.assertNothingSent();
     }
 
     @Test
@@ -763,7 +769,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        verify(player).sendMessage(ChatColor.RED + "Shop Storage is full!");
+        assertSentOnce(player, MessageType.ERROR, "The shop's storage is full!");
         denar.verifyNoInteractions();
     }
 
@@ -774,7 +780,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        verify(player).sendMessage(ChatColor.RED + "Your inventory is full!");
+        assertSentOnce(player, MessageType.DENIED, "Your inventory is full");
         denar.verifyNoInteractions();
     }
 
@@ -786,7 +792,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cThe shop owner lacks money!");
+        assertRefused("The shop owner lacks money!");
     }
 
     @Test
@@ -795,7 +801,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cShop has no item set for selling");
+        assertRefused("This shop has no item set for selling.");
     }
 
     @Test
@@ -805,7 +811,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cYou dont have enough to sell");
+        assertRefused("You don't have enough to sell.");
     }
 
     // --- Breaking shop signs ---
@@ -841,7 +847,7 @@ class ShopEventsTest {
         fire(event);
 
         assertTrue(event.isCancelled());
-        verify(player).sendMessage("§cOnly the shop owner can break this shop.");
+        assertSentOnce(player, MessageType.ERROR, "Only the shop owner can break this shop.");
         verify(events.db, never()).deleteFile(any());
     }
 
@@ -866,7 +872,7 @@ class ShopEventsTest {
         fire(event);
 
         assertTrue(event.isCancelled());
-        verify(player).sendMessage("§cOnly the shop owner can break this shop.");
+        assertSentOnce(player, MessageType.ERROR, "Only the shop owner can break this shop.");
         assertTrue(events.approvedRemovals.isEmpty());
     }
 
@@ -925,7 +931,7 @@ class ShopEventsTest {
         fire(event);
 
         assertTrue(event.isCancelled());
-        verify(player).sendMessage("§cOnly the shop owner can break this shop.");
+        assertSentOnce(player, MessageType.ERROR, "Only the shop owner can break this shop.");
         verify(events.db, never()).deleteFile(any());
     }
 
@@ -965,7 +971,7 @@ class ShopEventsTest {
         fire(event);
 
         assertTrue(event.isCancelled());
-        verify(player).sendMessage("§cOnly the shop owner can break this shop.");
+        assertSentOnce(player, MessageType.ERROR, "Only the shop owner can break this shop.");
     }
 
     @Test
@@ -1289,7 +1295,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cThis shop's owner has died.");
+        assertRefused("This shop's owner has died.");
         denar.verifyNoInteractions();
         embargo.verify(() -> ShopEmbargo.blocked(any(), any()), never());
         verify(shop.getStorageLoc(), never()).getBlock();
@@ -1302,7 +1308,7 @@ class ShopEventsTest {
 
         events.useShop(click(block));
 
-        assertRefused("§cThis shop is closed until its owner and your active character are available.");
+        assertRefused("This shop is closed until its owner and your active character are available.");
         denar.verifyNoInteractions();
     }
 
@@ -1537,7 +1543,11 @@ class ShopEventsTest {
     }
 
     private void assertRefused(String message) {
-        verify(player).sendMessage(message);
+        assertRefused(MessageType.ERROR, message);
+    }
+
+    private void assertRefused(MessageType type, String message) {
+        assertSentOnce(player, type, message);
         verify(player).playSound(playerLocation, Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         verify(inventory, never()).addItem(any(ItemStack[].class));
         verify(inventory, never()).setItem(anyInt(), any());
@@ -1605,5 +1615,11 @@ class ShopEventsTest {
         public String toString() {
             return type + " x" + amount;
         }
+    }
+
+    private void assertSentOnce(Player to, MessageType type, String text) {
+        sent.assertSent(to, type, text);
+        assertEquals(1, sent.all().stream().filter(one -> one.to().equals(to) && one.message().type() == type
+                && one.message().plain().equals(text)).count(), text);
     }
 }

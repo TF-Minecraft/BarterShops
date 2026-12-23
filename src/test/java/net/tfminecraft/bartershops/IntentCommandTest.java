@@ -5,7 +5,6 @@ import static org.mockito.Mockito.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +26,7 @@ import com.google.gson.Gson;
 import net.tfminecraft.denareconomy.api.Denars;
 import net.tfminecraft.denareconomy.api.Result;
 import net.tfminecraft.tlibs.character.CharacterRef;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 
 class IntentCommandTest {
     private static final CharacterRef CUSTOMER = new CharacterRef(UUID.randomUUID(), UUID.randomUUID());
@@ -38,7 +38,7 @@ class IntentCommandTest {
     private ShopTrades trades;
     private IntentCommand command;
     private CommandSender staff;
-    private final List<String> messages = new ArrayList<>();
+    private SentMessages sent;
     private MockedStatic<Denars> denars;
 
     @BeforeEach
@@ -48,7 +48,7 @@ class IntentCommandTest {
         staff = mock(CommandSender.class);
         when(staff.getName()).thenReturn("Moderator");
         when(staff.hasPermission(ShopEvents.ADMIN_PERMISSION)).thenReturn(true);
-        doAnswer(call -> messages.add(call.getArgument(0))).when(staff).sendMessage(anyString());
+        sent = SentMessages.record();
         denars = mockStatic(Denars.class);
         denars.when(Denars::ready).thenReturn(true);
         denars.when(() -> Denars.pouch(any())).thenReturn("pouch");
@@ -58,6 +58,7 @@ class IntentCommandTest {
     @AfterEach
     void tearDown() {
         denars.close();
+        sent.close();
     }
 
     @ParameterizedTest
@@ -81,7 +82,7 @@ class IntentCommandTest {
 
         assertFalse(Files.exists(intentFile()));
         assertFalse(trades.hasIntent(shopId));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("it trades again")));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("it trades again")));
         assertTrue(Files.readString(audit()).contains("Moderator cleared the trade at shop " + shopId + " state prepared, posting absent"));
         // The shop trades again with a fresh operation.
         denars.when(() -> Denars.trade(anyString(), anyString(), anyString(), any(), anyString(), anyLong(), anyBoolean()))
@@ -109,7 +110,7 @@ class IntentCommandTest {
 
         assertTrue(Files.exists(intentFile()));
         assertTrue(trades.hasIntent(shopId));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("clear --confirm")));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("clear --confirm")));
 
         run("intent", shopId, "clear", "--confirm");
 
@@ -124,8 +125,8 @@ class IntentCommandTest {
 
         run("intent", shopId);
 
-        assertTrue(messages.get(0).contains("state prepared, posting APPLIED"));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("Hand over the items")));
+        assertTrue(messages().get(0).contains("state prepared, posting APPLIED"));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("Hand over the items")));
         assertTrue(Files.exists(intentFile()));
         assertTrue(Files.readString(audit()).contains("Moderator viewed the trade at shop " + shopId));
     }
@@ -137,9 +138,9 @@ class IntentCommandTest {
 
         run("intent", shopId);
 
-        assertTrue(messages.stream().anyMatch(message -> message.contains("Operation " + OPERATION)));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("buy of 5 for 1000 cents, customer " + CUSTOMER.characterId())));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("may already have moved")));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("Operation " + OPERATION)));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("buy of 5 for 1000 cents, customer " + CUSTOMER.characterId())));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("may already have moved")));
     }
 
     @ParameterizedTest
@@ -151,7 +152,7 @@ class IntentCommandTest {
         run(confirm.isEmpty() ? new String[] {"intent", shopId, "clear"} : new String[] {"intent", shopId, "clear", confirm});
 
         assertTrue(Files.exists(intentFile()));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("ledger is not ready")));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("ledger is not ready")));
         denars.verify(() -> Denars.status(anyString()), never());
     }
 
@@ -162,8 +163,8 @@ class IntentCommandTest {
 
         run("intent", shopId);
 
-        assertTrue(messages.get(0).contains("posting unknown (ledger not ready)"));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("nothing can be cleared yet")));
+        assertTrue(messages().get(0).contains("posting unknown (ledger not ready)"));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("nothing can be cleared yet")));
     }
 
     @Test
@@ -173,7 +174,7 @@ class IntentCommandTest {
 
         run("intent", shopId, "clear");
         assertTrue(Files.exists(intentFile()));
-        assertTrue(messages.stream().anyMatch(message -> message.contains("cannot be read")));
+        assertTrue(messages().stream().anyMatch(message -> message.contains("cannot be read")));
 
         run("intent", shopId, "clear", "--confirm");
         assertFalse(Files.exists(intentFile()));
@@ -183,7 +184,7 @@ class IntentCommandTest {
     @Test
     void shopWithoutATradeSaysSo() {
         run("intent", shopId);
-        assertEquals(List.of("§aShop " + shopId + " has no unfinished trade."), messages);
+        assertEquals(List.of("Shop " + shopId + " has no unfinished trade."), messages());
     }
 
     @Test
@@ -200,7 +201,7 @@ class IntentCommandTest {
 
         run("intent", shopId, "clear");
 
-        assertTrue(messages.stream().anyMatch(message -> message.startsWith("§cCould not remove the trade record")));
+        assertTrue(messages().stream().anyMatch(message -> message.startsWith("Could not remove the trade record")));
         assertFalse(Files.exists(audit()));
     }
 
@@ -212,7 +213,9 @@ class IntentCommandTest {
         run("intent", shopId, "clear");
 
         assertTrue(Files.exists(intentFile()));
-        assertEquals(List.of("§cYou do not have permission to use this command."), messages);
+        sent.assertNothingSent();
+        verify(staff).sendMessage(net.kyori.adventure.text.Component.text("You don't have permission to do that.",
+            net.kyori.adventure.text.format.TextColor.color(0xE8706A)));
         assertEquals(List.of(), command.onTabComplete(staff, mock(Command.class), "bartershops", new String[] {""}));
     }
 
@@ -220,13 +223,13 @@ class IntentCommandTest {
     @ValueSource(strings = {"", "list", "intent", "intent x y", "intent x clear --force", "intent x clear --confirm more"})
     void malformedCommandsShowUsage(String line) {
         run(line.isEmpty() ? new String[0] : line.replace("x", shopId).split(" "));
-        assertEquals(List.of(IntentCommand.USAGE), messages);
+        assertEquals(List.of("Usage: /bartershops intent <shopId> [clear [--confirm]]"), messages());
     }
 
     @Test
     void shopIdMustBeAUuid() {
         run("intent", "../trades/x");
-        assertEquals(List.of("§cA shop ID is a UUID, the name of its file in Data/."), messages);
+        assertEquals(List.of("A shop ID is a UUID, the name of its file in Data/."), messages());
     }
 
     @Test
@@ -297,6 +300,10 @@ class IntentCommandTest {
         Logger logger = mock(Logger.class);
         assertTrue(new ShopTrades(file, logger).retainedShopIds().isEmpty());
         verify(logger).warning(contains("Could not index retained shop trades"));
+    }
+
+    private List<String> messages() {
+        return sent.all().stream().filter(one -> one.to() == staff).map(one -> one.message().plain()).toList();
     }
 
     private void run(String... args) {

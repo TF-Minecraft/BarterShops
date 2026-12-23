@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -74,14 +73,14 @@ public class ShopEvents implements Listener{
                 .map(session -> session.ref().equals(shop.getOwnerRef().orElse(null))).orElse(false)) return true;
         shopCreating.remove(player);
         currentShop.remove(player);
-        player.sendMessage("§cShop creation cancelled: your active character changed or is unavailable.");
+        Texts.send(player, "create.cancelled");
         return false;
     }
 
     private boolean setOwner(Player player, ShopSign shop) {
         Optional<CharacterRef> owner = Characters.currentSession(player).map(session -> session.ref());
         if (!ready.getAsBoolean() || owner.isEmpty()) {
-            player.sendMessage("§cSelect a character before creating a shop; character shops must be ready.");
+            Texts.send(player, "create.character-needed");
             return false;
         }
         shop.setOwnerAccount(owner.get().ownerId().toString());
@@ -103,11 +102,11 @@ public class ShopEvents implements Listener{
 			try {
 				amount = Integer.parseInt(event.getMessage());
 			} catch(Exception ex){
-				player.sendMessage("§cInvalid Format, use numbers only");
+				Texts.send(player, "create.number-needed");
 				return;
 			}
 			if(amount <= 0) {
-				player.sendMessage("§cItem quantity must be greater than 0.");
+				Texts.send(player, "create.amount-too-low");
 				return;
 			}
 			ShopMain.plugin.getServer().getScheduler().runTask(ShopMain.plugin, new Runnable()
@@ -120,7 +119,7 @@ public class ShopEvents implements Listener{
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setBarterAmount(amount);
-			    	player.sendTitle("Shop Creation §e3/4", "§aType the price in chat", 5, 80, 6);
+			    	Texts.send(player, "create.step-price");
 					shopCreating.put(player, 4);
 					currentShop.put(player, shop);
 			    }
@@ -132,11 +131,11 @@ public class ShopEvents implements Listener{
 			try {
 				amount = Integer.parseInt(event.getMessage());
 			} catch(Exception ex){
-				player.sendMessage("§cInvalid Format, use numbers only");
+				Texts.send(player, "create.number-needed");
 				return;
 			}
 			if(amount < 0) {
-				player.sendMessage("§cPrice must be 0 or greater.");
+				Texts.send(player, "create.price-too-low");
 				return;
 			}
 			ShopMain.plugin.getServer().getScheduler().runTask(ShopMain.plugin, new Runnable()
@@ -149,7 +148,7 @@ public class ShopEvents implements Listener{
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setPrice(amount);
-			    	player.sendTitle("Shop Creation §e4/4", "§aShop Created!", 5, 80, 6);
+			    	Texts.send(player, "create.done");
 			    	Sign sign = (Sign) shop.getSignLoc().getBlock().getState();
 			    	sign.setLine(0, "§9["+shop.getType().toUpperCase()+"]");
 			    	sign.update();
@@ -183,13 +182,13 @@ public class ShopEvents implements Listener{
 				} else if(lines[0].replace("[", "").replace("]", "").equalsIgnoreCase("SELL")) {
 					shop.setType("sell");
 				} else {
-					p.sendMessage("§cShop Sign has invalid type");
+					Texts.send(p, "create.sign-type");
 					return;
 				}
 				if (!setOwner(p, shop)) return;
 				shop.setSignLoc(b.getLocation());
 				e.setCancelled(true);
-				p.sendTitle("Shop Creation §e1/4", "§aRight Click on the storage chest with the redstone", 5, 80, 6);
+				Texts.send(p, "create.step-chest");
 				shopCreating.put(p, 1);
 				currentShop.put(p, shop);
 			} else if(shopCreating.get(p) == 1) {
@@ -197,20 +196,20 @@ public class ShopEvents implements Listener{
 				if(!redstone.getType().equals(Material.REDSTONE)) return;
 				if(!b.getType().equals(Material.CHEST)) return;
 				if(e.useInteractedBlock() == Event.Result.DENY) {
-					p.sendMessage("§cYou can only use a chest you are allowed to open");
+					Texts.send(p, "create.chest-refused");
 					return;
 				}
 				e.setCancelled(true);
 				ShopSign shop = currentShop.get(p);
                 if (!stillCreating(p, shop)) return;
 				if(b.getLocation().distanceSquared(shop.getSignLoc()) > 1024) {
-					p.sendMessage("§cChest is too far away");
+					Texts.send(p, "create.chest-too-far");
 					return;
 				}
 				shop.setStorageLoc(b.getLocation());
 				currentShop.put(p, shop);
 				e.setCancelled(true);
-				p.sendTitle("Shop Creation §e2/4", "§aType the buy/sell amount in chat", 5, 80, 6);
+				Texts.send(p, "create.step-amount");
 				shopCreating.put(p, 3);
 			}
 		} else {
@@ -226,13 +225,13 @@ public class ShopEvents implements Listener{
 			} else if(lines[0].replace("[", "").replace("]", "").equalsIgnoreCase("SELL")) {
 				shop.setType("sell");
 			} else {
-				p.sendMessage("§cShop Sign has invalid type");
+				Texts.send(p, "create.sign-type");
 				return;
 			}
 			if (!setOwner(p, shop)) return;
 			shop.setSignLoc(b.getLocation());
 			e.setCancelled(true);
-			p.sendTitle("Shop Creation §e1/4", "§aRight Click on the storage chest with the redstone", 5, 80, 6);
+			Texts.send(p, "create.step-chest");
 			shopCreating.put(p, 1);
 			currentShop.put(p, shop);
 		}
@@ -252,55 +251,54 @@ public class ShopEvents implements Listener{
 		if(hand.getType().equals(Material.REDSTONE)) return;
 		ShopSign shop = db.getShopFromLoc(b.getLocation());
 		if(shop == null || !shop.hasValidTerms()) {
-			p.sendMessage("§cThe terms on this shop sign make no sense. Speak to the shop owner.");
+			Texts.send(p, "shop.bad-terms");
 			return;
 		}
         Optional<CharacterRef> customer = Characters.currentSession(p).map(session -> session.ref());
         Optional<CharacterRef> owner = shop.getOwnerRef();
         if (!ready.getAsBoolean() || customer.isEmpty() || owner.isEmpty()) {
-            p.sendMessage("§cThis shop is closed until its owner and your active character are available.");
+            Texts.send(p, "shop.closed");
             return;
         }
         // A dead owner's shop waits for the estate to give it on; both directions stay closed.
         Optional<CharacterStatus> ownerStatus = Characters.info(owner.get().characterId()).map(CharacterInfo::status);
         if (ownerStatus.isEmpty() || ownerStatus.get() != CharacterStatus.ALIVE) {
-            refused(p, ownerStatus.isPresent() ? "§cThis shop's owner has died."
-                    : "§cThis shop is closed until its owner and your active character are available.");
+            refused(p, ownerStatus.isPresent() ? "shop.owner-died" : "shop.closed");
             return;
         }
         if (!ShopEmbargo.ready()) {
-            refused(p, "§cShops are waiting for faction and tax data. Try again shortly.");
+            refused(p, "shop.not-ready");
             return;
         }
         if (ShopEmbargo.blocked(p, shop)) {
-            p.sendMessage("§cYou cannot use this shop: your nation is under embargo.");
+            Texts.send(p, "shop.embargo");
             p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
             return;
         }
         if (!shop.getStorageLoc().getBlock().getType().equals(Material.CHEST)) {
-            refused(p, "§cShop missing a storage chest");
+            refused(p, "shop.chest-missing");
             return;
         }
         Inventory storage = ((Chest) shop.getStorageLoc().getBlock().getState()).getInventory();
         boolean buy = "buy".equalsIgnoreCase(shop.getType());
         if (!buy && !"sell".equalsIgnoreCase(shop.getType())) return;
         if (!buy && p.getInventory().firstEmpty() == -1) {
-            p.sendMessage(ChatColor.RED + "Your inventory is full!");
+            Texts.send(p, "shop.inventory-full");
             return;
         }
         ItemStack item = firstItem(storage);
         if (item == null) {
-            refused(p, buy ? "§cShop out of stock" : "§cShop has no item set for selling");
+            refused(p, buy ? "shop.out-of-stock" : "shop.no-item-set");
             return;
         }
         Inventory sender = buy ? storage : p.getInventory();
         Inventory receiver = buy ? p.getInventory() : storage;
         if (!hasEnoughItems(sender, item, shop.getBarterAmount())) {
-            refused(p, buy ? "§cShop out of stock" : "§cYou dont have enough to sell");
+            refused(p, buy ? "shop.out-of-stock" : "shop.not-enough-items");
             return;
         }
         if (!hasRoomFor(receiver, item, shop.getBarterAmount())) {
-            refused(p, buy ? ChatColor.RED + "Your inventory is full!" : ChatColor.RED + "Shop Storage is full!");
+            refused(p, buy ? "shop.inventory-full" : "shop.storage-full");
             return;
         }
         item.setAmount(1);
@@ -319,11 +317,11 @@ public class ShopEvents implements Listener{
         if (result == ShopTrades.Outcome.APPLIED) {
             p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);
         } else if (result == ShopTrades.Outcome.REFUSED) {
-            refused(p, buy ? "§cCannot afford this!" : "§cThe shop owner lacks money!");
+            refused(p, buy ? "shop.cannot-afford" : "shop.owner-cannot-afford");
         } else if (result == ShopTrades.Outcome.WAITING) {
-            refused(p, "§cThe economy is unavailable. Retry this trade when it returns.");
+            refused(p, "shop.economy-unavailable");
         } else {
-            refused(p, "§cThis shop has an interrupted trade. Ask staff to review it before trading again.");
+            refused(p, "shop.interrupted");
         }
     }
 
@@ -332,8 +330,8 @@ public class ShopEvents implements Listener{
                 .toArray(ItemStack[]::new);
     }
 
-    private static void refused(Player player, String message) {
-        player.sendMessage(message);
+    private static void refused(Player player, String text) {
+        Texts.send(player, text);
         player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
     }
 
@@ -344,7 +342,7 @@ public class ShopEvents implements Listener{
 			if(db.shopExistsFromLoc(b.getLocation()) == false) continue;
 			if(!mayBreak(p, b.getLocation())) {
 				e.setCancelled(true);
-				p.sendMessage("§cOnly the shop owner can break this shop.");
+				Texts.send(p, "shop.owner-only");
 				return;
 			}
 		}

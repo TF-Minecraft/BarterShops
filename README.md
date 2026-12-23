@@ -23,6 +23,14 @@ BarterShops brings player businesses into the same economy as [DenarEconomy](htt
 
 Technical documentation is maintained in [TF-Minecraft/Docs](https://github.com/TF-Minecraft/Docs).
 
+## Messages
+
+Every text players and staff see is in `messages.yml`, through the shared messages of
+[TLibs](https://github.com/TF-Minecraft/TLibs) (2.9.1 or later). The file in `plugins/BarterShops` only holds
+what the server changes; `messages-default.yml` beside it lists every text. `/tlibs messages reload` reads it
+again and `/tlibs messages check` lists mistakes. The text on shop signs is not in it, because the plugin reads
+it back.
+
 ## Tests
 
 With Java 21 and the [build dependencies](https://github.com/TF-Minecraft/Docs/blob/main/projects/BarterShops/README.md#build-and-dependencies) prepared,
