@@ -21,13 +21,23 @@ import net.tfminecraft.tlibs.feedback.SharedText;
  */
 final class Texts {
     private static final Logger LOGGER = Logger.getLogger("BarterShops");
-    private static final PluginMessages BUNDLED = PluginMessages.bundled(ShopMain.class);
+    private static final PluginMessages BUNDLED = bundled(ShopMain.class);
     /** A trade that may have moved money: a blank text in the server's file does not silence it. */
     private static final Set<String> ALWAYS = Set.of("shop.economy-unavailable", "shop.interrupted");
     // Typed chat numbers are answered off the main thread.
     private static volatile PluginMessages messages = BUNDLED;
 
     private Texts() {}
+
+    /** The texts in the jar, or null if they cannot be read: then nothing is shown, but shops stay protected. */
+    static PluginMessages bundled(Class<?> owner) {
+        try {
+            return PluginMessages.bundled(owner);
+        } catch (RuntimeException | LinkageError failed) {
+            LOGGER.log(Level.SEVERE, "Could not read the shipped messages.yml", failed);
+            return null;
+        }
+    }
 
     static void load(Plugin plugin) {
         try {

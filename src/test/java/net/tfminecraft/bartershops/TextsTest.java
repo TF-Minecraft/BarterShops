@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import net.tfminecraft.tlibs.feedback.Arg;
 import net.tfminecraft.tlibs.feedback.Channel;
@@ -160,6 +161,14 @@ class TextsTest {
         doThrow(new IllegalStateException("gone")).when(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         assertDoesNotThrow(() -> Texts.noPermission(player));
         assertEquals(List.of(), said());
+    }
+
+    @Test
+    void unreadableShippedTextsDoNotStopTheStart() {
+        try (MockedStatic<PluginMessages> broken = mockStatic(PluginMessages.class)) {
+            broken.when(() -> PluginMessages.bundled(ShopMain.class)).thenThrow(new IllegalStateException("broken jar"));
+            assertNull(Texts.bundled(ShopMain.class));
+        }
     }
 
     @Test
