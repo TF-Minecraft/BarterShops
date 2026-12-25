@@ -45,6 +45,7 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -118,7 +119,7 @@ class ShopEventsTest {
             events.chatEvent(new AsyncPlayerChatEvent(true, player, String.valueOf(quantity), Set.of()));
             assertEquals(1, tasks.size());
             tasks.get(0).run();
-            assertSentOnce(player, MessageType.PROMPT, "Shop creation 3/4 | Type the price in chat");
+            assertSentOnce(player, MessageType.PROMPT, "Shop creation 3/4 | Type the price in chat, or cancel");
             assertEquals(4, events.shopCreating.get(player));
             events.chatEvent(new AsyncPlayerChatEvent(true, player, String.valueOf(price), Set.of()));
             assertEquals(2, tasks.size());
@@ -136,11 +137,11 @@ class ShopEventsTest {
 
     static Stream<Arguments> invalidCreationInputs() {
         return Stream.of(
-            Arguments.of(3, "ten", "Invalid format, use whole numbers only."),
+            Arguments.of(3, "ten", "Type a whole number, or cancel."),
             Arguments.of(3, "0", "The item amount must be greater than 0."),
             Arguments.of(3, "-1", "The item amount must be greater than 0."),
             Arguments.of(3, "-2147483648", "The item amount must be greater than 0."),
-            Arguments.of(4, "1.5", "Invalid format, use whole numbers only."),
+            Arguments.of(4, "1.5", "Type a whole number, or cancel."),
             Arguments.of(4, "-1", "The price must be 0 or greater."),
             Arguments.of(4, "-2147483647", "The price must be 0 or greater."),
             Arguments.of(4, "-2147483648", "The price must be 0 or greater.")
@@ -371,7 +372,7 @@ class ShopEventsTest {
         assertEquals(type, shop.getType());
         assertEquals(CUSTOMER.toString(), shop.getOwnerAccount());
         assertEquals(signLocation, shop.getSignLoc());
-        assertSentOnce(player, MessageType.PROMPT, "Shop creation 1/4 | Right-click the storage chest with the redstone");
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 1/4 | Right-click the storage chest with the redstone, or type cancel");
     }
 
     @ParameterizedTest
@@ -454,7 +455,7 @@ class ShopEventsTest {
         assertEquals(3, events.shopCreating.get(player));
         assertSame(shop, events.currentShop.get(player));
         assertEquals(new Location(world, offset, 64, 0), shop.getStorageLoc());
-        assertSentOnce(player, MessageType.PROMPT, "Shop creation 2/4 | Type the buy/sell amount in chat");
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 2/4 | Type the buy/sell amount in chat, or cancel");
     }
 
     @Test
@@ -1427,6 +1428,141 @@ class ShopEventsTest {
         assertEquals(5, stock[0].getAmount());
         assertEquals(List.of(new Stack(Material.DIRT, 5)), bought);
         denar.verify(() -> Denars.post(startsWith("shop:"), eq("shop:buy"), anyList()));
+    }
+
+    // --- Shop creation: cancelling ---
+
+    @SuppressWarnings("deprecation")
+    @ParameterizedTest
+    @CsvSource({"1,cancel", "1,' CANCEL '", "3,cancel", "4,Cancel"})
+    void cancelEndsCreationAtEveryStep(int stage, String typed) {
+        ShopSign shop = creatingShop();
+        events.shopCreating.put(player, stage);
+
+        List<Runnable> tasks = chat(typed);
+
+        assertTrue(events.shopCreating.containsKey(player), "the draft goes on the main thread, not the chat thread");
+        tasks.forEach(Runnable::run);
+        assertTrue(events.shopCreating.isEmpty());
+        assertTrue(events.currentShop.isEmpty());
+        assertEquals(1, sent.all().size());
+        assertSentOnce(player, MessageType.INFO, "Shop creation cancelled.");
+        verify(events.db, never()).saveShop(any());
+        verify(sign, never()).setLine(anyInt(), anyString());
+        verify(sign, never()).update();
+        assertNull(shop.getPrice());
+
+        // The same sign can start again from the first step.
+        events.createShopEvent(click(block));
+        assertEquals(1, events.shopCreating.get(player));
+        assertNotSame(shop, events.currentShop.get(player));
+    }
+
+    @Test
+    void aNumberAndCancelTypedTogetherCountInTheOrderTheyWereTyped() {
+        creatingShop();
+        events.shopCreating.put(player, 4);
+        List<Runnable> tasks = chat("cancel", "5");
+        tasks.forEach(Runnable::run);
+        assertEquals(1, sent.all().size());
+        assertSentOnce(player, MessageType.INFO, "Shop creation cancelled.");
+        verify(events.db, never()).saveShop(any());
+
+        sent.clear();
+        ShopSign shop = creatingShop();
+        shop.setSignLoc(locationOf(block));
+        shop.setType("buy");
+        events.shopCreating.put(player, 4);
+        chat("5", "cancel").forEach(Runnable::run);
+        assertEquals(1, sent.all().size());
+        assertSentOnce(player, MessageType.SUCCESS, "Shop creation 4/4 | Shop created!");
+        verify(events.db).saveShop(any());
+        assertTrue(events.shopCreating.isEmpty());
+    }
+
+    @Test
+    void aPriceTypedForACancelledShopDoesNotFinishTheNextOne() {
+        creatingShop();
+        events.shopCreating.put(player, 4);
+        List<Runnable> tasks = chat("cancel", "5");
+        tasks.get(0).run();
+        events.createShopEvent(click(block));
+
+        tasks.get(1).run();
+
+        assertEquals(1, events.shopCreating.get(player));
+        assertNull(events.currentShop.get(player).getPrice());
+        verify(events.db, never()).saveShop(any());
+    }
+
+    @Test
+    void ofTwoAmountsTypedTogetherTheFirstCounts() {
+        ShopSign shop = creatingShop();
+        events.shopCreating.put(player, 3);
+        chat("5", "9").forEach(Runnable::run);
+        assertEquals(5, shop.getBarterAmount());
+        assertEquals(4, events.shopCreating.get(player));
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 3/4 | Type the price in chat, or cancel");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {3, 4})
+    void leavingForgetsTheDraftAndTheNumberJustTyped(int stage) {
+        creatingShop();
+        events.shopCreating.put(player, stage);
+        List<Runnable> tasks = chat("5");
+        PlayerQuitEvent quit = mock(PlayerQuitEvent.class);
+        when(quit.getPlayer()).thenReturn(player);
+
+        events.forgetDraftOnQuit(quit);
+        tasks.forEach(Runnable::run);
+
+        assertTrue(events.shopCreating.isEmpty());
+        assertTrue(events.currentShop.isEmpty());
+        verify(events.db, never()).saveShop(any());
+        sent.assertNothingSent();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test
+    void theWordCancelIsOrdinaryChatOutsideCreation() {
+        AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, "cancel", Set.of());
+        events.chatEvent(event);
+        assertFalse(event.isCancelled());
+        sent.assertNothingSent();
+    }
+
+    /** Types lines in chat, all swallowed, and returns what they left for the main thread. */
+    @SuppressWarnings("deprecation")
+    private List<Runnable> chat(String... lines) {
+        List<Runnable> tasks = new ArrayList<>();
+        ShopMain previousPlugin = ShopMain.plugin;
+        ShopMain plugin = mock(ShopMain.class);
+        Server server = mock(Server.class);
+        BukkitScheduler scheduler = mock(BukkitScheduler.class);
+        when(plugin.getServer()).thenReturn(server);
+        when(server.getScheduler()).thenReturn(scheduler);
+        when(scheduler.runTask(eq(plugin), any(Runnable.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(1));
+            return null;
+        });
+        ShopMain.plugin = plugin;
+        try {
+            for (String line : lines) {
+                AsyncPlayerChatEvent event = new AsyncPlayerChatEvent(true, player, line, Set.of());
+                events.chatEvent(event);
+                assertTrue(event.isCancelled(), line);
+            }
+        } finally {
+            ShopMain.plugin = previousPlugin;
+        }
+        return tasks;
+    }
+
+    private static Location locationOf(Block at) {
+        Location location = mock(Location.class);
+        when(location.getBlock()).thenReturn(at);
+        return location;
     }
 
     // --- Fixture helpers ---

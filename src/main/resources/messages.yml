@@ -3,20 +3,25 @@
 # The text on shop signs is not here: the plugin reads it back to run the shops.
 
 # Creating a shop: right-click a sign with redstone, then the storage chest, then type two numbers in chat.
-# The steps stay in chat, where the numbers are typed. There is no word to cancel with.
+# The steps stay in chat, where the numbers are typed. Typing "cancel" ends the creation at every step.
 create:
   step-chest:
     type: prompt
-    text: "Shop creation <val>1/4</val><bar>Right-click the storage chest with the redstone"
+    text: "Shop creation <val>1/4</val><bar>Right-click the storage chest with the redstone, or type <accent>cancel</accent>"
   step-amount:
     type: prompt
-    text: "Shop creation <val>2/4</val><bar>Type the buy/sell amount in chat"
+    text: "Shop creation <val>2/4</val><bar>Type the buy/sell amount in chat, or <accent>cancel</accent>"
   step-price:
     type: prompt
-    text: "Shop creation <val>3/4</val><bar>Type the price in chat"
+    text: "Shop creation <val>3/4</val><bar>Type the price in chat, or <accent>cancel</accent>"
   done:
     type: success
     text: "Shop creation <val>4/4</val><bar>Shop created!"
+  # The player typed "cancel".
+  stopped:
+    type: info
+    text: "Shop creation cancelled."
+  # The active character changed or is unavailable.
   cancelled:
     type: error
     sound: none
@@ -40,7 +45,7 @@ create:
   number-needed:
     type: error
     sound: none
-    text: "Invalid format, use whole numbers only."
+    text: "Type a whole number, or <accent>cancel</accent>."
   amount-too-low:
     type: error
     sound: none
