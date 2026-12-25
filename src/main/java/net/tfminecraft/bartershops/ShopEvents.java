@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -36,6 +37,7 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
@@ -49,14 +51,17 @@ import net.tfminecraft.bartershops.sf.ShopEmbargo;
 
 public class ShopEvents implements Listener{
 	
-	public HashMap<Player, Integer> shopCreating = new HashMap<>();
-	public HashMap<Player, ShopSign> currentShop = new HashMap<>();
+	// Chat is read off the main thread while these change on it.
+	final Map<Player, Integer> shopCreating = new ConcurrentHashMap<>();
+	final Map<Player, ShopSign> currentShop = new ConcurrentHashMap<>();
 	
 	public HashMap<Player, Long> cooldown = new HashMap<>();
 
 	// Lets staff break shops owned by other players.
 	public static final String ADMIN_PERMISSION = "bartershops.admin";
 	private static final BlockFace[] NEIGHBOURS = {BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
+	// Typed in chat at any step of creating a shop.
+	private static final String CANCEL_WORD = "cancel";
 	// Long enough for a tall column of sand to finish falling.
 	static final long APPROVAL_MILLIS = 60_000L;
 
@@ -77,6 +82,18 @@ public class ShopEvents implements Listener{
         return false;
     }
 
+    // Nothing is saved and the sign is unchanged until the last step, so forgetting the draft undoes it all.
+    private void cancelCreation(Player player) {
+        currentShop.remove(player);
+        if (shopCreating.remove(player) != null) Texts.send(player, "create.stopped");
+    }
+
+    @EventHandler
+    public void forgetDraftOnQuit(PlayerQuitEvent event) {
+        shopCreating.remove(event.getPlayer());
+        currentShop.remove(event.getPlayer());
+    }
+
     private boolean setOwner(Player player, ShopSign shop) {
         Optional<CharacterRef> owner = Characters.currentSession(player).map(session -> session.ref());
         if (!ready.getAsBoolean() || owner.isEmpty()) {
@@ -93,10 +110,16 @@ public class ShopEvents implements Listener{
 	@EventHandler
 	public void chatEvent(AsyncPlayerChatEvent event) {
 		Player player = event.getPlayer();
-		if(shopCreating.get(player) == null) {
+		Integer step = shopCreating.get(player);
+		if(step == null) {
 			return;
 		}
-		if(shopCreating.get(player) == 3){
+		if(event.getMessage().trim().equalsIgnoreCase(CANCEL_WORD)) {
+			event.setCancelled(true);
+			ShopMain.plugin.getServer().getScheduler().runTask(ShopMain.plugin, () -> cancelCreation(player));
+			return;
+		}
+		if(step == 3){
 			event.setCancelled(true);
 			Integer amount;
 			try {
@@ -116,6 +139,8 @@ public class ShopEvents implements Listener{
 			    @Override
 			    public void run()
 			    {
+			    	// Cancelled, finished or left since this number was typed.
+			    	if(!shopCreating.containsKey(player)) return;
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setBarterAmount(amount);
@@ -125,7 +150,7 @@ public class ShopEvents implements Listener{
 			    }
 			});
 		}
-		if(shopCreating.get(player) == 4){
+		if(step == 4){
 			event.setCancelled(true);
 			Integer amount;
 			try {
@@ -145,6 +170,8 @@ public class ShopEvents implements Listener{
 			    @Override
 			    public void run()
 			    {
+			    	// Cancelled, finished or left since this number was typed.
+			    	if(!shopCreating.containsKey(player)) return;
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setPrice(amount);
