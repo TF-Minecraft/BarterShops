@@ -139,8 +139,8 @@ public class ShopEvents implements Listener{
 			    @Override
 			    public void run()
 			    {
-			    	// Cancelled, finished or left since this number was typed.
-			    	if(!shopCreating.containsKey(player)) return;
+			    	// Cancelled, finished, left or a step further since this number was typed.
+			    	if(!step.equals(shopCreating.get(player))) return;
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setBarterAmount(amount);
@@ -170,8 +170,8 @@ public class ShopEvents implements Listener{
 			    @Override
 			    public void run()
 			    {
-			    	// Cancelled, finished or left since this number was typed.
-			    	if(!shopCreating.containsKey(player)) return;
+			    	// Cancelled, finished, left or a step further since this number was typed.
+			    	if(!step.equals(shopCreating.get(player))) return;
 			    	ShopSign shop = currentShop.get(player);
                     if (!stillCreating(player, shop)) return;
 			    	shop.setPrice(amount);

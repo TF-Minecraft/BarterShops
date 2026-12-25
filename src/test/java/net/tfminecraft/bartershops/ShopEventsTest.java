@@ -1480,6 +1480,31 @@ class ShopEventsTest {
         assertTrue(events.shopCreating.isEmpty());
     }
 
+    @Test
+    void aPriceTypedForACancelledShopDoesNotFinishTheNextOne() {
+        creatingShop();
+        events.shopCreating.put(player, 4);
+        List<Runnable> tasks = chat("cancel", "5");
+        tasks.get(0).run();
+        events.createShopEvent(click(block));
+
+        tasks.get(1).run();
+
+        assertEquals(1, events.shopCreating.get(player));
+        assertNull(events.currentShop.get(player).getPrice());
+        verify(events.db, never()).saveShop(any());
+    }
+
+    @Test
+    void ofTwoAmountsTypedTogetherTheFirstCounts() {
+        ShopSign shop = creatingShop();
+        events.shopCreating.put(player, 3);
+        chat("5", "9").forEach(Runnable::run);
+        assertEquals(5, shop.getBarterAmount());
+        assertEquals(4, events.shopCreating.get(player));
+        assertSentOnce(player, MessageType.PROMPT, "Shop creation 3/4 | Type the price in chat, or cancel");
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {3, 4})
     void leavingForgetsTheDraftAndTheNumberJustTyped(int stage) {
